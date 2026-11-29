@@ -5,6 +5,7 @@ import CRMDeal from "../models/crm/crmDeal.model.js";
 import CRMContact from "../models/crm/crmContact.model.js";
 import CRMCompany from "../models/crm/crmCompany.model.js";
 import CRMPipeline from "../models/crm/crmPipeline.model.js";
+import CRMTag from "../models/crm/crmTag.model.js";
 import CrmUser from "../models/crmUser.model.js";
 import { hasCrmPermission } from "../middleware/crmPermission.js";
 import {
@@ -630,7 +631,9 @@ export const getLeadExport = async (req, res) => {
 
 export const importLeads = async (req, res) => {
   try {
-    const { leads: rawLeads } = req.body;
+    const { leads: rawLeads, batchTag, mode } = req.body;
+    const updateMode = mode === "update";
+    const truthy = (v) => ["yes", "y", "true", "1"].includes(String(v ?? "").trim().toLowerCase());
     if (!Array.isArray(rawLeads) || rawLeads.length === 0) {
       return res.status(400).json({ success: false, message: "No leads provided" });
     }
@@ -657,11 +660,18 @@ export const importLeads = async (req, res) => {
     const emails = rawLeads.map((r) => normEmail(text(r?.email))).filter(Boolean);
     const phones = rawLeads.map((r) => normalizePhone(text(r?.phone), text(r?.country))).filter(Boolean);
     const existing = await CRMLead.find({ isDeleted: false, $or: [{ email: { $in: emails } }, { phoneNormalized: { $in: phones } }] })
-      .select("email phoneNormalized").lean();
+      .select("email phoneNormalized doNotContact").lean();
     const seenEmails = new Set(existing.map((l) => l.email).filter(Boolean));
     const seenPhones = new Set(existing.map((l) => l.phoneNormalized).filter(Boolean));
+    const existingByKey = new Map();
+    existing.forEach((l) => { if (l.email) existingByKey.set(l.email, l); if (l.phoneNormalized) existingByKey.set(l.phoneNormalized, l); });
 
-    const results = { created: 0, skipped: 0, errors: [] };
+    const cleanBatch = typeof batchTag === "string" ? batchTag.trim().slice(0, 60) : "";
+    const batchTagId = cleanBatch
+      ? (await CRMTag.findOneAndUpdate({ name: cleanBatch }, { $setOnInsert: { name: cleanBatch } }, { upsert: true, new: true }))._id
+      : null;
+
+    const results = { created: 0, updated: 0, skipped: 0, errors: [] };
     const toInsert = [];
     const nextOwner = isCrmAdmin(req) ? await createAssigner() : null;
 
@@ -679,7 +689,18 @@ export const importLeads = async (req, res) => {
       if (SITE_SOURCES.includes(fields.source)) { results.errors.push({ row, reason: "Site-page source not allowed in CRM" }); continue; }
 
       const phoneKey = normalizePhone(fields.phone, fields.country);
-      if ((fields.email && seenEmails.has(fields.email)) || (phoneKey && seenPhones.has(phoneKey))) { results.skipped++; continue; }
+      if ((fields.email && seenEmails.has(fields.email)) || (phoneKey && seenPhones.has(phoneKey))) {
+        const match = existingByKey.get(fields.email) || existingByKey.get(phoneKey);
+        // A do-not-contact lead is never touched. Update mode only fills fields the lead has empty.
+        if (updateMode && match && !match.doNotContact) {
+          const current = await CRMLead.findById(match._id).select(Object.keys(fields).join(" "));
+          const fill = Object.fromEntries(Object.entries(fields)
+            .filter(([k, v]) => !["source", "status", "priority", "nextFollowUp"].includes(k) && v != null && !current?.[k]));
+          if (Object.keys(fill).length) { await CRMLead.updateOne({ _id: match._id }, { $set: fill }); results.updated++; continue; }
+        }
+        results.skipped++;
+        continue;
+      }
 
       const ownerEmail = text(raw.ownerEmail)?.toLowerCase();
       if (ownerEmail && isCrmAdmin(req) && !owners.has(ownerEmail)) {
@@ -688,7 +709,12 @@ export const importLeads = async (req, res) => {
       }
       const assignedTo = owners.get(ownerEmail) || (nextOwner ? nextOwner(fields) || req.admin._id : req.admin._id);
 
-      const doc = new CRMLead({ ...fields, assignedTo, createdBy: req.admin._id });
+      const dnd = truthy(raw.doNotContact);
+      const doc = new CRMLead({
+        ...fields, assignedTo, createdBy: req.admin._id,
+        ...(dnd && { doNotContact: true, status: "junk" }),
+        ...(batchTagId && { tags: [batchTagId] }),
+      });
       const invalid = doc.validateSync();
       if (invalid) {
         results.errors.push({ row, reason: Object.values(invalid.errors)[0]?.message || "Invalid row" });
@@ -711,7 +737,7 @@ export const importLeads = async (req, res) => {
     res.json({
       success: true,
       data: results,
-      message: `Imported ${results.created} leads, skipped ${results.skipped} duplicates${results.errors.length ? `, ${results.errors.length} rows had errors` : ""}`,
+      message: `Imported ${results.created} leads${results.updated ? `, updated ${results.updated}` : ""}, skipped ${results.skipped} duplicates${results.errors.length ? `, ${results.errors.length} rows had errors` : ""}`,
     });
   } catch (err) {
     sendCrmError(res, err, "Import failed");
@@ -940,5 +966,45 @@ Question: ${question.trim()}`;
     res.json({ success: true, data: { answer: text } });
   } catch (err) {
     sendCrmError(res, err, "AI request failed");
+  }
+};
+
+// Today's outbound call list for the logged-in rep (admins see everyone's). Skips DND and closed leads.
+export const getCallQueue = async (req, res) => {
+  try {
+    const limit = Math.min(Math.max(parseInt(req.query.limit, 10) || 50, 1), 200);
+    const dndTag = await CRMTag.findOne({ name: "do-not-contact" }).select("_id").lean();
+    const filter = {
+      isDeleted: false,
+      isDuplicate: false,
+      doNotContact: { $ne: true },
+      status: { $nin: ["won", "enrolled", "lost", "junk"] },
+      phone: { $exists: true, $ne: "" },
+      // $in with null also matches leads created before callAttempts existed.
+      $or: [{ nextFollowUp: { $lte: new Date() } }, { status: "new", callAttempts: { $in: [0, null] } }],
+      ...ownerFilter(req),
+    };
+    if (dndTag) filter.tags = { $ne: dndTag._id };
+    if (typeof req.query.source === "string" && req.query.source) filter.source = req.query.source;
+    if (typeof req.query.tag === "string" && req.query.tag) {
+      const wanted = await CRMTag.findOne({ name: req.query.tag }).select("_id").lean();
+      if (!wanted) return res.json({ success: true, data: [], meta: { total: 0 } });
+      filter.$and = [{ tags: wanted._id }];
+    }
+
+    const leads = await CRMLead.find(filter)
+      .select("name phone whatsApp company designation source status priority aiScore aiScoreBand interest nextFollowUp callAttempts lastCalledAt lastCallOutcome assignedTo createdAt")
+      .lean();
+
+    const adSources = new Set(["meta_ads", "linkedin_ads", "google_ads"]);
+    const rank = (l) =>
+      (adSources.has(l.source) ? 1000 : 0) +
+      (l.nextFollowUp && l.nextFollowUp <= new Date() ? 500 : 0) +
+      (l.aiScore || 0);
+    leads.sort((a, b) => rank(b) - rank(a) || new Date(a.createdAt) - new Date(b.createdAt));
+
+    res.json({ success: true, data: leads.slice(0, limit), meta: { total: leads.length } });
+  } catch (err) {
+    sendCrmError(res, err, "Failed to build call queue");
   }
 };

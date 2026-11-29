@@ -76,23 +76,30 @@ const CALL_OUTCOMES = {
   do_not_contact: { status: "junk", tag: "do-not-contact" },
 };
 const OPEN_STAGES = ["new", "contacted"];
+const MAX_CALL_ATTEMPTS = 5;
 
 async function applyCallOutcome(req, activity, metadata) {
   const rule = CALL_OUTCOMES[metadata.outcome];
   if (!rule || activity.relatedToType !== "lead") return;
-  const lead = await CRMLead.findOne({ _id: activity.relatedToId, isDeleted: false, ...ownerFilter(req) }).select("status nextFollowUp");
+  const lead = await CRMLead.findOne({ _id: activity.relatedToId, isDeleted: false, ...ownerFilter(req) }).select("status nextFollowUp callAttempts");
   if (!lead) return;
-  const set = {};
+  const set = { lastCalledAt: new Date(), lastCallOutcome: metadata.outcome };
+  if (metadata.outcome === "do_not_contact") set.doNotContact = true;
   const when = new Date(metadata.followUpAt);
   if (!Number.isNaN(when.getTime()) && when > new Date()) set.nextFollowUp = when;
-  else if (rule.followUpDays || rule.followUpHours) set.nextFollowUp = new Date(Date.now() + (rule.followUpDays || 0) * 86400000 + (rule.followUpHours || 0) * 3600000);
+  else if (metadata.outcome === "not_connected") {
+    // Retry cadence: 3h after the first miss, then next day; give up after MAX_CALL_ATTEMPTS.
+    const attempts = (lead.callAttempts || 0) + 1;
+    if (attempts >= MAX_CALL_ATTEMPTS) set.nextFollowUp = null;
+    else set.nextFollowUp = new Date(Date.now() + (attempts === 1 ? 3 * 3600000 : 86400000));
+  } else if (rule.followUpDays || rule.followUpHours) set.nextFollowUp = new Date(Date.now() + (rule.followUpDays || 0) * 86400000 + (rule.followUpHours || 0) * 3600000);
   const terminal = ["won", "enrolled"].includes(lead.status);
   if (rule.status && !terminal && (OPEN_STAGES.includes(lead.status) || ["lost", "junk"].includes(rule.status))) {
     set.status = rule.status;
     if (rule.status === "lost") { set.lostReason = rule.lostReason; set.lostAt = new Date(); }
     set.nextFollowUp = null;
   }
-  const update = { $set: set };
+  const update = { $set: set, $inc: { callAttempts: 1 } };
   if (rule.tag) {
     const tag = await CRMTag.findOneAndUpdate({ name: rule.tag }, { $setOnInsert: { name: rule.tag } }, { upsert: true, new: true });
     update.$addToSet = { tags: tag._id };

@@ -42,6 +42,7 @@ const crmLeadSchema = new mongoose.Schema(
         "meta_ads", "google_ads", "linkedin_ads", "outbound_email", "outbound_linkedin", "cold_call",
         "referral", "event", "campaign", "social", "partner", "other",
         "website", "chat", "enquiry_form", "promo_modal", "website_enquiry",
+        "abandoned_enrollment", "webinar", "assessment",
       ],
       default: "other",
     },
@@ -90,6 +91,12 @@ const crmLeadSchema = new mongoose.Schema(
     nextFollowUp: { type: Date },
     // Set once when the "no contact yet" alert for a paid-ad lead has gone out.
     slaAlertedAt: { type: Date, default: null },
+
+    // Outbound calling
+    doNotContact: { type: Boolean, default: false },
+    callAttempts: { type: Number, default: 0 },
+    lastCalledAt: { type: Date },
+    lastCallOutcome: { type: String },
 
     // Related CRM entities (set as lead progresses)
     contactId: { type: mongoose.Schema.Types.ObjectId, ref: "CRMContact" },
@@ -162,6 +169,7 @@ crmLeadSchema.index({ wonAt: 1 }, { sparse: true });
 crmLeadSchema.index({ "utm.utm_campaign": 1, createdAt: -1 }, { sparse: true });
 crmLeadSchema.index({ "utm.meta_ad_id": 1 }, { sparse: true });
 crmLeadSchema.index({ assignedTo: 1, nextFollowUp: 1 });
+crmLeadSchema.index({ assignedTo: 1, doNotContact: 1, status: 1, nextFollowUp: 1 });
 crmLeadSchema.index({ referredBy: 1 }, { sparse: true });
 
 export default mongoose.model("CRMLead", crmLeadSchema);

@@ -158,6 +158,11 @@ const userSchema = new Schema({
         type: Date,
         sparse: true
     },
+    // Set once the abandoned enrollment has been handled by the CRM call-lead sync.
+    crmLeadSyncedAt: {
+        type: Date,
+        sparse: true
+    },
     enrollmentReminderSent: {
         type: Boolean,
         default: false

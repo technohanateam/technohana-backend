@@ -1670,6 +1670,11 @@ import("./services/instalmentQueue.js")
   .then(({ scheduleInstalmentChecks }) => scheduleInstalmentChecks())
   .catch((err) => console.error("[Instalment Queue] failed to schedule repeatables:", err.message));
 
+// Abandoned enrollments become CRM call leads (hourly, idempotent).
+import("./services/abandonedLeadQueue.js")
+  .then(({ scheduleAbandonedLeadRepeatable }) => scheduleAbandonedLeadRepeatable())
+  .catch((err) => console.error("[Abandoned Lead Queue] failed to schedule repeatable:", err.message));
+
 // Trainer attendance reminder (10am IST): sessions ended 12h+ ago with no attendance.
 import("./services/trainerReminderQueue.js")
   .then(({ scheduleTrainerReminderRepeatable }) => scheduleTrainerReminderRepeatable())
