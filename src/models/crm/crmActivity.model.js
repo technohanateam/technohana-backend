@@ -20,7 +20,7 @@ const crmActivitySchema = new mongoose.Schema(
     relatedToType: {
       type: String,
       required: true,
-      enum: ["lead", "contact", "company", "deal", "task", "batch"],
+      enum: ["lead", "contact", "company", "deal", "task", "batch", "project", "invoice", "contract", "ticket"],
     },
     relatedToId: { type: mongoose.Schema.Types.ObjectId, required: true },
 

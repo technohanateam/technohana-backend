@@ -62,6 +62,16 @@ const crmLeadSchema = new mongoose.Schema(
     expectedRevenue: { type: Number },
     probability: { type: Number, min: 0, max: 100, default: 20 },
 
+    // IT-services qualification
+    engagementType: { type: String, enum: ["project", "retainer", "consulting", "unsure"], default: undefined },
+    projectType: { type: String, trim: true },
+    techStack: [{ type: String, trim: true }],
+    decisionMaker: { type: String, trim: true },
+    timeline: { type: String, trim: true },
+    serviceInterests: [{ type: mongoose.Schema.Types.ObjectId, ref: "CRMService" }],
+    // Answers the lead submitted through their public discovery link.
+    discoveryData: { type: Object },
+
     // AI Enrichment
     aiScore: { type: Number, min: 0, max: 100 },
     aiScoreBand: { type: String, enum: ["hot", "warm", "cold"] },

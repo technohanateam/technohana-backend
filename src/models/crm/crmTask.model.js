@@ -29,7 +29,7 @@ const crmTaskSchema = new mongoose.Schema(
     recurrenceRule: { type: String },
 
     // Polymorphic relation — links task to any CRM entity
-    relatedToType: { type: String, enum: ["lead", "contact", "company", "deal", "batch"] },
+    relatedToType: { type: String, enum: ["lead", "contact", "company", "deal", "batch", "project"] },
     relatedToId: { type: mongoose.Schema.Types.ObjectId },
 
     type: {

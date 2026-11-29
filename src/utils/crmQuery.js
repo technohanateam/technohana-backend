@@ -3,6 +3,10 @@ import CRMContact from "../models/crm/crmContact.model.js";
 import CRMCompany from "../models/crm/crmCompany.model.js";
 import CRMDeal from "../models/crm/crmDeal.model.js";
 import CRMPipeline from "../models/crm/crmPipeline.model.js";
+import CRMProject from "../models/crm/crmProject.model.js";
+import CRMInvoice from "../models/crm/crmInvoice.model.js";
+import CRMContract from "../models/crm/crmContract.model.js";
+import CRMTicket from "../models/crm/crmTicket.model.js";
 import CrmUser from "../models/crmUser.model.js";
 
 export const parsePaging = (query, { defaultLimit = 25, max = 100 } = {}) => {
@@ -67,12 +71,19 @@ const RELATED = {
   contact: { model: CRMContact, fields: "firstName lastName", label: (d) => [d.firstName, d.lastName].filter(Boolean).join(" ") },
   company: { model: CRMCompany, fields: "name",               label: (d) => d.name },
   deal:    { model: CRMDeal,    fields: "title",              label: (d) => d.title },
+  project: { model: CRMProject, fields: "name",               label: (d) => d.name },
+  invoice: { model: CRMInvoice, fields: "number",             label: (d) => d.number },
+  contract: { model: CRMContract, fields: "title",            label: (d) => d.title },
+  ticket:  { model: CRMTicket,  fields: "number",             label: (d) => d.number },
 };
+// Delivery records carry the deal owner in assignedTo, so the lead-style owner filter applies.
+const ASSIGNED_TYPES = ["project", "invoice", "contract", "ticket"];
 
 export async function canAccessRelated(req, type, id) {
   if (!RELATED[type] || !isValidId(String(id))) return false;
   if (type === "lead") return !!(await CRMLead.exists({ _id: id, isDeleted: false, ...ownerFilter(req) }));
   if (type === "deal") return !!(await CRMDeal.exists({ _id: id, isDeleted: false, ...(await dealOwnerFilter(req)) }));
+  if (ASSIGNED_TYPES.includes(type)) return !!(await RELATED[type].model.exists({ _id: id, isDeleted: false, ...ownerFilter(req) }));
   return !!(await RELATED[type].model.exists({ _id: id, isDeleted: false, ...createdByFilter(req) }));
 }
 

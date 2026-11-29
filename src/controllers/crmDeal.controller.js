@@ -1,16 +1,18 @@
 import CRMDeal from "../models/crm/crmDeal.model.js";
 import CRMActivity from "../models/crm/crmActivity.model.js";
 import CRMPipeline from "../models/crm/crmPipeline.model.js";
+import CRMProject from "../models/crm/crmProject.model.js";
 import {
   parsePaging, isValidId, pick, isCrmAdmin, dealOwnerFilter, canAccessRelated,
   findMissingRef, activeUserExists, sendCrmError,
 } from "../utils/crmQuery.js";
 import { syncLeadFromDeal } from "../services/crmLifecycle.js";
 import { businessUnitForPipelineType } from "../constants/businessUnit.js";
+import { buildEstimate } from "../utils/crmEstimate.js";
 
 const DEAL_FIELDS = ["title", "value", "currency", "probability", "expectedCloseDate", "lostReason",
   "lead", "contact", "company", "proposalId", "quotationRef", "purchaseOrderRef", "purchaseOrderUrl",
-  "invoiceRef", "tags"];
+  "invoiceRef", "tags", "engagementType", "techStack"];
 
 const logActivity = async (dealId, type, title, body, performedBy, metadata = {}) => {
   try {
@@ -104,10 +106,13 @@ export const getDeal = async (req, res) => {
       .lean();
     if (!deal) return notFound(res);
 
-    const activities = await CRMActivity.find({ relatedToType: "deal", relatedToId: deal._id })
-      .sort({ createdAt: -1 }).limit(30).populate("performedBy", "name").lean();
+    const [activities, project] = await Promise.all([
+      CRMActivity.find({ relatedToType: "deal", relatedToId: deal._id })
+        .sort({ createdAt: -1 }).limit(30).populate("performedBy", "name").lean(),
+      CRMProject.findOne({ deal: deal._id, isDeleted: false }).select("name status health").lean(),
+    ]);
 
-    res.json({ success: true, data: { ...deal, activities } });
+    res.json({ success: true, data: { ...deal, activities, project: project || null } });
   } catch (err) {
     sendCrmError(res, err, "Failed to fetch deal");
   }
@@ -200,6 +205,50 @@ export const updateDeal = async (req, res) => {
     res.json({ success: true, data: deal, message: "Deal updated" });
   } catch (err) {
     sendCrmError(res, err, "Failed to update deal");
+  }
+};
+
+// PUT /deals/:id/estimate — saves the estimate (totals recomputed server-side) and keeps deal value in step.
+export const saveDealEstimate = async (req, res) => {
+  try {
+    const deal = await findScopedDeal(req, req.params.id);
+    if (!deal) return notFound(res);
+    if (deal.estimate?.status === "accepted") {
+      return res.status(409).json({ success: false, message: "An accepted estimate can't be edited. Reject it first or create a revised deal." });
+    }
+    const { estimate, error } = buildEstimate(req.body);
+    if (error) return res.status(400).json({ success: false, message: error });
+
+    const revised = !!deal.estimate;
+    deal.estimate = estimate;
+    deal.value = estimate.total;
+    await deal.save();
+    await logActivity(deal._id, revised ? "note" : "created", revised ? "Estimate updated" : "Estimate created",
+      `Estimate total ${deal.currency} ${estimate.total.toLocaleString("en-IN")} (${estimate.lineItems.length} item${estimate.lineItems.length === 1 ? "" : "s"})`,
+      req.admin._id);
+    res.json({ success: true, data: deal, message: "Estimate saved" });
+  } catch (err) {
+    sendCrmError(res, err, "Failed to save estimate");
+  }
+};
+
+// PATCH /deals/:id/estimate/status — { status: "sent" | "accepted" | "rejected" | "draft" }
+export const setEstimateStatus = async (req, res) => {
+  try {
+    const status = req.body.status;
+    if (!["draft", "sent", "accepted", "rejected"].includes(status)) return res.status(400).json({ success: false, message: "Invalid status" });
+    const deal = await findScopedDeal(req, req.params.id);
+    if (!deal) return notFound(res);
+    if (!deal.estimate) return res.status(400).json({ success: false, message: "This deal has no estimate yet" });
+
+    deal.estimate.status = status;
+    deal.estimate.sentAt = status === "sent" ? new Date() : status === "draft" ? undefined : deal.estimate.sentAt;
+    await deal.save();
+    await logActivity(deal._id, status === "sent" ? "proposal_sent" : "note", `Estimate ${status}`,
+      `Estimate marked as ${status}`, req.admin._id, { estimateStatus: status });
+    res.json({ success: true, data: deal, message: `Estimate marked ${status}` });
+  } catch (err) {
+    sendCrmError(res, err, "Failed to update estimate status");
   }
 };
 

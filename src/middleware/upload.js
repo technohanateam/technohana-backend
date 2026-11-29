@@ -60,4 +60,20 @@ export const uploadPdfMemory = multer({
     }
 });
 
+// Contract / SOW documents kept in memory so the controller can stream them to private storage.
+export const uploadContractMemory = multer({
+    storage: multer.memoryStorage(),
+    limits: { fileSize: 10 * 1024 * 1024, files: 1 },
+    fileFilter: function(req, file, cb) {
+        const okExt = /\.(pdf|docx?|png|jpe?g)$/i.test(path.extname(file.originalname));
+        const okMime = [
+            "application/pdf", "application/msword",
+            "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+            "image/png", "image/jpeg",
+        ].includes(file.mimetype);
+        if (okExt && okMime) return cb(null, true);
+        cb(new Error("Invalid file type. Use PDF, Word or an image (max 10MB)."));
+    }
+});
+
 export default upload;

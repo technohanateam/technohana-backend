@@ -9,6 +9,7 @@ import { User } from "../models/user.model.js";
 import { sendEmail, fromAddresses } from "../config/emailService.js";
 import { generateInstalmentEmail } from "../utils/emailTemplate.js";
 import { logCrmBalancePaidSafely, syncCrmOnPaymentLinkPaid } from "./crmOrderSync.js";
+import { markInvoicePaid } from "./crmInvoicePayments.js";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const REMIND_DAYS_BEFORE = 5;
@@ -329,6 +330,16 @@ export async function handleRazorpayWebhook(req, res, { settleOrder } = {}) {
     const qr = event.payload?.qr_code?.entity;
     const payment = event.payload?.payment?.entity;
     if (!payment?.id) return res.json({ received: true, ignored: true });
+
+    // CRM invoice links share this webhook; they are told apart by the note set when the link was created.
+    if (link?.notes?.kind === "crm_invoice") {
+      if (!link.notes.invoiceId) return res.json({ received: true, ignored: true });
+      const result = await markInvoicePaid({
+        invoiceId: link.notes.invoiceId, paymentId: payment.id, amountMinor: payment.amount,
+        paidAtMs: payment.created_at ? payment.created_at * 1000 : Date.now(),
+      });
+      return res.json({ received: true, ...result });
+    }
 
     const crmLeadId = link?.notes?.crmLeadId;
     const crmContactId = link?.notes?.crmContactId;

@@ -15,6 +15,7 @@ export const fromAddresses = {
   sales: "Sales <sales@technohana.in>",
   careers: "Careers <careers@technohana.in>",
   auth: "Technohana <login@technohana.in>",
+  support: "Technohana Support <support@technohana.in>",
 };
 
 // Address copied on CRM reps' outgoing mail and on imported replies. Returns
