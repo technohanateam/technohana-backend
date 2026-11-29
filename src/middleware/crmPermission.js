@@ -72,6 +72,40 @@ const CRM_PERMISSIONS = {
   courses: {
     read:   ["super_admin", "admin", "sales", "marketing", "readonly"],
   },
+  // Delivery and billing for IT-services deals. Reps see the ones on their own deals; "finance" covers
+  // marking invoices paid by hand and voiding them.
+  projects: {
+    read:   ["super_admin", "admin", "sales", "readonly"],
+    write:  ["super_admin", "admin", "sales"],
+    delete: ["super_admin", "admin"],
+  },
+  timesheets: {
+    read:   ["super_admin", "admin", "sales", "readonly"],
+    write:  ["super_admin", "admin", "sales"],
+    delete: ["super_admin", "admin"],
+  },
+  invoices: {
+    read:    ["super_admin", "admin", "sales", "readonly"],
+    write:   ["super_admin", "admin", "sales"],
+    finance: ["super_admin", "admin"],
+  },
+  contracts: {
+    read:   ["super_admin", "admin", "sales", "readonly"],
+    write:  ["super_admin", "admin", "sales"],
+    delete: ["super_admin", "admin"],
+  },
+  // Support tickets on delivered projects. Reps see the ones on their own projects.
+  tickets: {
+    read:   ["super_admin", "admin", "sales", "readonly"],
+    write:  ["super_admin", "admin", "sales"],
+    delete: ["super_admin", "admin"],
+  },
+  // IT-services catalog: anyone who quotes can read it, only admins change it.
+  services: {
+    read:   ["super_admin", "admin", "sales", "marketing", "readonly"],
+    write:  ["super_admin", "admin"],
+    delete: ["super_admin", "admin"],
+  },
   // Executive dashboard: cross-business-unit revenue and pipeline.
   exec: {
     read:   ["super_admin", "admin"],
@@ -117,6 +151,7 @@ export function crmPermission(resource, action = "read") {
 export const crmRead  = (resource) => crmPermission(resource, "read");
 export const crmWrite = (resource) => crmPermission(resource, "write");
 export const crmDelete = (resource) => crmPermission(resource, "delete");
+export const crmFinance = (resource) => crmPermission(resource, "finance");
 export const crmBulk = (resource) => crmPermission(resource, "bulk");
 export const crmImport = (resource) => crmPermission(resource, "import");
 export const crmExport = (resource) => crmPermission(resource, "export");

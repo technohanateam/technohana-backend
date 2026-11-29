@@ -73,6 +73,26 @@ export const DEFAULT_PIPELINES = [
   },
 ];
 
+export const CONSULTING_PIPELINE = {
+  name: "IT Services & Consulting",
+  type: "consulting",
+  stages: [
+    { key: "discovery",    label: "Discovery",        order: 1, probability: 10, color: "#6B7280" },
+    { key: "requirements", label: "Requirements",     order: 2, probability: 25, color: "#3B82F6" },
+    { key: "estimate",     label: "Estimate",         order: 3, probability: 40, color: "#8B5CF6" },
+    { key: "proposal_sow", label: "Proposal / SOW",   order: 4, probability: 55, color: "#F59E0B" },
+    { key: "negotiation",  label: "Negotiation",      order: 5, probability: 75, color: "#F97316" },
+    { key: "won",          label: "Won",              order: 6, probability: 100, color: "#059669", isWon: true },
+    { key: "kickoff",      label: "Kickoff",          order: 7, probability: 100, color: "#10B981", isWon: true },
+    { key: "lost",         label: "Lost",             order: 8, probability: 0,   color: "#DC2626", isLost: true },
+  ],
+};
+
+// Adds the IT-services pipeline to databases seeded before it existed. Never touches an existing one.
+export async function ensureConsultingPipeline() {
+  await CRMPipeline.updateOne({ type: "consulting" }, { $setOnInsert: CONSULTING_PIPELINE }, { upsert: true });
+}
+
 // Called once at server start. Upserting on `type` with $setOnInsert never
 // touches pipelines that already exist, so it is safe on every boot.
 export async function ensureDefaultPipelines() {

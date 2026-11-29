@@ -6,7 +6,12 @@ let dealCalls;
 let dealRows;
 let syncedLeadIds;
 let leadRows;
+let invoiceRows;
+let invoiceCalls;
 
+mock.module("../../src/models/crm/crmInvoice.model.js", {
+  defaultExport: { aggregate: async (pipeline) => { invoiceCalls.push(pipeline[0].$match); return invoiceRows.shift() || []; } },
+});
 mock.module("../../src/models/order.model.js", {
   namedExports: { Order: { aggregate: async () => orderRows, find: () => ({}), countDocuments: async () => 0 } },
 });
@@ -23,7 +28,7 @@ const { getExecSummary, parseRange, buildFilters, mergeCurrencyRows, buildFunnel
   await import("../../src/services/metricsService.js");
 
 beforeEach(() => {
-  orderRows = []; dealCalls = []; dealRows = []; syncedLeadIds = []; leadRows = [];
+  orderRows = []; dealCalls = []; dealRows = []; syncedLeadIds = []; leadRows = []; invoiceRows = []; invoiceCalls = [];
 });
 
 test("parseRange defaults to the last 30 IST days and rejects bad ranges", () => {
@@ -121,4 +126,31 @@ test("funnel respects the business unit filter", () => {
   assert.deepEqual(buildFunnel([corp, ai], [], "ai").map((p) => p.type), ["ai_projects"]);
   assert.deepEqual(buildFunnel([corp, ai], [], "b2c"), []);
   assert.equal(buildFunnel([corp, ai], []).length, 2);
+});
+
+test("paid CRM invoices count as collected but stay out of combined, which would double count their won deals", async () => {
+  orderRows = [{ _id: "INR", amountMinor: 500000, orders: 1, enrolments: 1, customers: [] }];
+  // First invoice query is the paid-in-range one, the second the sent-and-unpaid one.
+  invoiceRows = [
+    [{ _id: "INR", amountMinor: 3000000, count: 2 }],
+    [{ _id: "INR", amountMinor: 1200000, count: 1 }],
+  ];
+  dealRows = [
+    [{ _id: "INR", amountMinor: 8000000, weightedMinor: 0, count: 1, companies: [] }],
+    [],
+  ];
+  const s = await getExecSummary({ from: "2026-11-01", to: "2026-11-30" });
+  assert.deepEqual(s.revenue.collected, [{ currency: "INR", amountMinor: 3500000 }]);
+  assert.deepEqual(s.revenue.collectedBreakdown.crmInvoices, [{ currency: "INR", amountMinor: 3000000 }]);
+  assert.deepEqual(s.revenue.combined, [{ currency: "INR", amountMinor: 8500000 }]);
+  assert.deepEqual(s.invoices.outstanding, [{ currency: "INR", amountMinor: 1200000 }]);
+  assert.equal(invoiceCalls[0].status, "paid");
+  assert.equal(invoiceCalls[1].status, "sent");
+});
+
+test("a lead-source filter hides invoice figures, since invoices have no source", async () => {
+  invoiceRows = [[{ _id: "INR", amountMinor: 999, count: 1 }]];
+  const s = await getExecSummary({ from: "2026-11-01", to: "2026-11-30", source: "meta_ads" });
+  assert.deepEqual(s.revenue.collectedBreakdown.crmInvoices, []);
+  assert.equal(invoiceCalls.length, 0);
 });

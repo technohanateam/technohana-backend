@@ -4,6 +4,8 @@ import CRMActivity from "../models/crm/crmActivity.model.js";
 import CRMTag from "../models/crm/crmTag.model.js";
 import CRMLead from "../models/crm/crmLead.model.js";
 import CRMDeal from "../models/crm/crmDeal.model.js";
+import CRMProject from "../models/crm/crmProject.model.js";
+import CRMInvoice from "../models/crm/crmInvoice.model.js";
 import CRMContact from "../models/crm/crmContact.model.js";
 import CRMCompany from "../models/crm/crmCompany.model.js";
 import Subscription from "../models/subscription.model.js";
@@ -39,14 +41,18 @@ export const getActivities = async (req, res) => {
     // A rep sees what they did plus everything on their own leads and deals.
     if (isOwnerScoped(req) && !relatedToId) {
       const me = req.admin._id;
-      const [leadIds, dealIds] = await Promise.all([
+      const [leadIds, dealIds, projectIds, invoiceIds] = await Promise.all([
         CRMLead.distinct("_id", { assignedTo: me }),
         CRMDeal.distinct("_id", { assignedTo: me }),
+        CRMProject.distinct("_id", { assignedTo: me }),
+        CRMInvoice.distinct("_id", { assignedTo: me }),
       ]);
       filter.$or = [
         { performedBy: me },
         { relatedToType: "lead", relatedToId: { $in: leadIds } },
         { relatedToType: "deal", relatedToId: { $in: dealIds } },
+        { relatedToType: "project", relatedToId: { $in: projectIds } },
+        { relatedToType: "invoice", relatedToId: { $in: invoiceIds } },
       ];
     }
 

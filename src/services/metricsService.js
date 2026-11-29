@@ -3,12 +3,14 @@
 // never converted or summed together.
 //
 // Revenue is reported three ways because the sources overlap:
-//   collected  cash received through website checkouts (Order)
+//   collected  cash received through website checkouts (Order) and paid CRM invoices (IT services)
 //   booked     value of CRM deals marked won, excluding deals that were closed by a website
 //              order (those are already inside `collected`)
-//   combined   collected + booked (no overlap)
+//   combined   website-order cash + booked deals (no overlap). Paid CRM invoices are in `collected` but not
+//              in `combined`, because the deals they bill are already counted in `booked`.
 import CRMDeal from "../models/crm/crmDeal.model.js";
 import CRMLead from "../models/crm/crmLead.model.js";
+import CRMInvoice from "../models/crm/crmInvoice.model.js";
 import CRMActivity from "../models/crm/crmActivity.model.js";
 import "../models/crm/crmCompany.model.js"; // registers the schema the drill-down populates
 import { Order } from "../models/order.model.js";
@@ -33,7 +35,6 @@ export const UNAVAILABLE_METRICS = [
   { key: "grossProfit", reason: "No expense or cost records yet (finance module not enabled)" },
   { key: "grossMargin", reason: "Needs cost records" },
   { key: "operatingExpenses", reason: "No expense records yet" },
-  { key: "outstandingInvoices", reason: "No invoice records yet" },
   { key: "customerAcquisitionCost", reason: "Needs verified marketing spend per lead source" },
 ];
 
@@ -60,6 +61,8 @@ export function buildFilters({ range, businessUnit, owner, source, currency }) {
   return {
     // A two-instalment order counts for what has actually been collected (amountPaidMinor) until it is paid in full.
     order: { status: { $in: ["paid", "partially_paid"] }, paidAt: { $gte: s, $lt: e }, ...unit, ...orderCur },
+    invoice: { isDeleted: false, status: "paid", paidAt: { $gte: range.start, $lt: range.end }, ...unit, ...ownerF, ...dealCur },
+    invoiceOpen: { isDeleted: false, status: "sent", ...unit, ...ownerF, ...dealCur },
     dealWon: { isDeleted: false, status: "won", wonAt: { $gte: range.start, $lt: range.end }, ...unit, ...ownerF, ...dealCur },
     dealOpen: { isDeleted: false, status: "open", ...unit, ...ownerF, ...dealCur },
     lead: {
@@ -68,6 +71,8 @@ export function buildFilters({ range, businessUnit, owner, source, currency }) {
     },
     // Orders carry no owner, so an owner or source filter hides order-based figures.
     ordersApply: !owner && !source,
+    // Invoices have no lead source, but they do carry the deal owner.
+    invoicesApply: !source,
   };
 }
 
@@ -106,6 +111,15 @@ const orderRevenue = async (match) => {
     enrolments: rows.reduce((s, r) => s + r.enrolments, 0),
     customers: customers.size,
   };
+};
+
+const invoiceMinor = { $round: [{ $multiply: [{ $ifNull: ["$total", 0] }, 100] }, 0] };
+const invoiceRevenue = async (match) => {
+  const rows = await CRMInvoice.aggregate([
+    { $match: match },
+    { $group: { _id: curOf("$currency"), amountMinor: { $sum: invoiceMinor }, count: { $sum: 1 } } },
+  ]);
+  return { byCurrency: rows.map((r) => ({ currency: r._id, amountMinor: r.amountMinor })), count: rows.reduce((s, r) => s + r.count, 0) };
 };
 
 const dealSums = async (match) => {
@@ -191,8 +205,11 @@ export async function getExecSummary(params) {
   const syncedLeads = await orderSyncedLeadIds();
   const bookedMatch = syncedLeads.length ? { ...f.dealWon, lead: { $nin: syncedLeads } } : f.dealWon;
 
-  const [orders, booked, open, leadStats, funnel] = await Promise.all([
+  const empty = { byCurrency: [], count: 0 };
+  const [orders, invoices, invoicesOpen, booked, open, leadStats, funnel] = await Promise.all([
     f.ordersApply ? orderRevenue(f.order) : { byCurrency: [], orders: 0, enrolments: 0, customers: 0, skipped: true },
+    f.invoicesApply ? invoiceRevenue(f.invoice) : empty,
+    f.invoicesApply ? invoiceRevenue(f.invoiceOpen) : empty,
     dealSums(bookedMatch),
     dealSums(f.dealOpen),
     CRMLead.aggregate([
@@ -213,15 +230,18 @@ export async function getExecSummary(params) {
   if (orders.skipped) notes.push("Website orders have no owner or lead source, so they are excluded while an owner or source filter is active.");
   notes.push("Revenue in different currencies is never summed; each currency is shown separately.");
   notes.push("Booked revenue is contract value of won CRM deals, not cash received.");
+  notes.push("Collected includes paid CRM invoices (IT services). The Combined figure leaves them out because the deals they bill are already in Booked.");
 
   return {
     range: { from: range.from, to: range.to },
     filters: { businessUnit: params.businessUnit || "all", owner: params.owner || null, source: params.source || null },
     revenue: {
-      collected: orders.byCurrency,
+      collected: mergeCurrencyRows(orders.byCurrency, invoices.byCurrency),
+      collectedBreakdown: { orders: orders.byCurrency, crmInvoices: invoices.byCurrency },
       booked: booked.byCurrency,
       combined: mergeCurrencyRows(orders.byCurrency, booked.byCurrency),
     },
+    invoices: { paid: invoices.count, outstanding: invoicesOpen.byCurrency, outstandingCount: invoicesOpen.count },
     pipeline: { openValue: open.byCurrency, weightedValue: open.weighted, openDeals: open.count, openDealsByCurrency: open.countByCurrency, funnel },
     deals: { won: booked.count, wonByCurrency: booked.countByCurrency, averageValue: booked.average },
     leads: {
@@ -244,7 +264,7 @@ export async function getExecTrend(params) {
   const syncedLeads = await orderSyncedLeadIds();
   const bookedMatch = syncedLeads.length ? { ...f.dealWon, lead: { $nin: syncedLeads } } : f.dealWon;
 
-  const [orders, deals] = await Promise.all([
+  const [orders, deals, invoices] = await Promise.all([
     f.ordersApply
       ? Order.aggregate([
         { $match: f.order },
@@ -261,6 +281,15 @@ export async function getExecTrend(params) {
         amountMinor: { $sum: dealMinor },
       } },
     ]),
+    f.invoicesApply
+      ? CRMInvoice.aggregate([
+        { $match: f.invoice },
+        { $group: {
+          _id: { month: { $dateToString: { format: "%Y-%m", date: "$paidAt", timezone: tz } }, currency: curOf("$currency") },
+          amountMinor: { $sum: invoiceMinor },
+        } },
+      ])
+      : [],
   ]);
 
   const rows = new Map();
@@ -271,11 +300,12 @@ export async function getExecTrend(params) {
     rows.set(id, row);
   };
   orders.forEach((r) => put(r, "collectedMinor"));
+  invoices.forEach((r) => put(r, "collectedMinor"));
   deals.forEach((r) => put(r, "bookedMinor"));
   return { range: { from: range.from, to: range.to }, data: [...rows.values()].sort((a, b) => a.month.localeCompare(b.month) || a.currency.localeCompare(b.currency)) };
 }
 
-export const DRILLDOWN_METRICS = ["orders_collected", "deals_won", "pipeline_open", "leads_created", "leads_qualified"];
+export const DRILLDOWN_METRICS = ["orders_collected", "invoices_collected", "deals_won", "pipeline_open", "leads_created", "leads_qualified"];
 
 export async function getExecDrilldown(params, { page = 1, limit = 25 } = {}) {
   if (!DRILLDOWN_METRICS.includes(params.metric)) return { error: "Unknown metric" };
@@ -292,6 +322,14 @@ export async function getExecDrilldown(params, { page = 1, limit = 25 } = {}) {
       const [items, total] = await Promise.all([
         paged(Order.find(f.order).select("orderId invoiceNumber currency expectedTotalMinor paidAt courseInfo.title learner.fullName learner.email businessUnit").sort({ paidAt: -1 })),
         Order.countDocuments(f.order),
+      ]);
+      return { items, total };
+    }
+    case "invoices_collected": {
+      if (!f.invoicesApply) return { items: [], total: 0 };
+      const [items, total] = await Promise.all([
+        paged(CRMInvoice.find(f.invoice).select("number currency total paidAt billTo.name billTo.company businessUnit assignedTo").sort({ paidAt: -1 })),
+        CRMInvoice.countDocuments(f.invoice),
       ]);
       return { items, total };
     }

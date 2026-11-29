@@ -1,6 +1,7 @@
 import express, { Router } from "express";
 import rateLimit from "express-rate-limit";
-import { crmRead, crmWrite, crmDelete, crmBulk, crmImport, crmExport } from "../middleware/crmPermission.js";
+import { crmRead, crmWrite, crmDelete, crmBulk, crmImport, crmExport, crmFinance } from "../middleware/crmPermission.js";
+import { uploadContractMemory } from "../middleware/upload.js";
 import { crmInputGuard } from "../middleware/crmInputGuard.js";
 import { crmAudit } from "../middleware/crmAudit.js";
 import { getCourses, getCoursePdf, runSkillsGap, sendSkillsGapLink, draftRecommendationEmail, recommendCourse } from "../controllers/crmCourse.controller.js";
@@ -26,8 +27,26 @@ import {
   getCompanies, getCompany, createCompany, updateCompany, deleteCompany, addCompanyNote,
 } from "../controllers/crmCompany.controller.js";
 import {
-  getDeals, getDeal, createDeal, updateDeal, moveDealStage, deleteDeal, addDealNote,
+  getDeals, getDeal, createDeal, updateDeal, moveDealStage, deleteDeal, addDealNote, saveDealEstimate, setEstimateStatus,
 } from "../controllers/crmDeal.controller.js";
+import {
+  getProjects, getProject, createProject, updateProject, deleteProject, updateMilestone,
+  getTimeEntries, logTime, updateTimeEntry, deleteTimeEntry, createPortalLink,
+} from "../controllers/crmProject.controller.js";
+import {
+  getInvoices, getInvoice, getInvoicePdf, createInvoice, createMilestoneInvoice, updateInvoice,
+  sendInvoice, regeneratePaymentLink, markInvoicePaidManually, voidInvoice,
+} from "../controllers/crmInvoice.controller.js";
+import {
+  getContracts, createContract, addContractVersion, setContractStatus, getContractVersionFile, deleteContract,
+} from "../controllers/crmContract.controller.js";
+import {
+  getTickets, getTicket, createTicket, updateTicket, addTicketComment,
+} from "../controllers/crmTicket.controller.js";
+import { listAmcRenewals, listCrossSell } from "../services/crmRenewals.js";
+import { getItReports } from "../controllers/crmItReports.controller.js";
+import { createDiscoveryLink } from "../controllers/crmDiscovery.controller.js";
+import { getServices, createService, updateService, deleteService } from "../controllers/crmService.controller.js";
 import {
   getPipelines, getPipeline, createPipeline, updatePipeline, deletePipeline,
 } from "../controllers/crmPipeline.controller.js";
@@ -149,6 +168,7 @@ router.get("/leads",                crmRead("leads"),         getLeads);
 router.post("/leads",               crmWrite("leads"),        createLead);
 router.get("/leads/:id",            crmRead("leads"),         getLead);
 router.post("/leads/:id/skills-gap",                   crmWrite("leads"), aiLimiter, runSkillsGap);
+router.post("/leads/:id/discovery-link",              crmWrite("leads"), emailLimiter, createDiscoveryLink);
 router.post("/leads/:id/skills-gap-link",              crmWrite("leads"), emailLimiter, sendSkillsGapLink);
 router.post("/leads/:id/recommend-course/draft",       crmWrite("leads"), draftRecommendationEmail);
 router.post("/leads/:id/recommend-course",             crmWrite("leads"), emailLimiter, recommendCourse);
@@ -198,6 +218,69 @@ router.put("/deals/:id",            crmWrite("deals"),  updateDeal);
 router.delete("/deals/:id",         crmDelete("deals"), deleteDeal);
 router.patch("/deals/:id/stage",    crmWrite("deals"),  moveDealStage);
 router.post("/deals/:id/notes",     crmWrite("deals"),  addDealNote);
+router.put("/deals/:id/estimate",   crmWrite("deals"),  saveDealEstimate);
+router.patch("/deals/:id/estimate/status", crmWrite("deals"), setEstimateStatus);
+
+// ── Projects, timesheets, invoices, contracts (IT services delivery) ─────────
+router.get("/projects",                         crmRead("projects"),    getProjects);
+router.post("/projects",                        crmWrite("projects"),   createProject);
+router.get("/projects/:id",                     crmRead("projects"),    getProject);
+router.put("/projects/:id",                     crmWrite("projects"),   updateProject);
+router.delete("/projects/:id",                  crmDelete("projects"),  deleteProject);
+router.patch("/projects/:id/milestones/:mid",   crmWrite("projects"),   updateMilestone);
+router.post("/projects/:id/milestones/:mid/invoice", crmWrite("invoices"), createMilestoneInvoice);
+router.get("/projects/:id/time",                crmRead("timesheets"),  getTimeEntries);
+router.post("/projects/:id/time",               crmWrite("timesheets"), logTime);
+router.put("/projects/:id/time/:entryId",       crmWrite("timesheets"), updateTimeEntry);
+router.delete("/projects/:id/time/:entryId",    crmWrite("timesheets"), deleteTimeEntry);
+
+router.post("/projects/:id/portal-link",        crmWrite("projects"),   createPortalLink);
+
+router.get("/tickets",                          crmRead("tickets"),     getTickets);
+router.post("/tickets",                         crmWrite("tickets"),    createTicket);
+router.get("/tickets/:id",                      crmRead("tickets"),     getTicket);
+router.put("/tickets/:id",                      crmWrite("tickets"),    updateTicket);
+router.post("/tickets/:id/comments",            crmWrite("tickets"),    addTicketComment);
+
+// Renewals and cross-sell. Scoped to the caller's own projects and deals by the service helpers.
+router.get("/renewals", crmRead("projects"), async (req, res) => {
+  try {
+    const days = Math.min(365, Math.max(1, parseInt(req.query.days, 10) || 90));
+    const [amc, crossSell] = await Promise.all([listAmcRenewals(req, { days }), listCrossSell(req)]);
+    res.json({ success: true, data: { amc, ...crossSell } });
+  } catch (err) {
+    console.error("Renewals failed:", err);
+    res.status(500).json({ success: false, message: "Failed to load renewals" });
+  }
+});
+router.get("/reports/it-services",              crmRead("exec"),        getItReports);
+
+router.get("/invoices",                         crmRead("invoices"),    getInvoices);
+router.post("/invoices",                        crmWrite("invoices"),   createInvoice);
+router.get("/invoices/:id",                     crmRead("invoices"),    getInvoice);
+router.get("/invoices/:id/pdf",                 crmRead("invoices"),    getInvoicePdf);
+router.put("/invoices/:id",                     crmWrite("invoices"),   updateInvoice);
+router.post("/invoices/:id/send",               crmWrite("invoices"),   sendInvoice);
+router.post("/invoices/:id/payment-link",       crmWrite("invoices"),   regeneratePaymentLink);
+router.post("/invoices/:id/mark-paid",          crmFinance("invoices"), markInvoicePaidManually);
+router.post("/invoices/:id/void",               crmFinance("invoices"), voidInvoice);
+
+// Multer errors (wrong type, too big) are the client's fault, so they answer 400 instead of falling to a 500.
+const contractFile = (req, res, next) => uploadContractMemory.single("file")(req, res, (err) => (
+  err ? res.status(400).json({ success: false, message: err.message }) : next()
+));
+router.get("/contracts",                        crmRead("contracts"),   getContracts);
+router.post("/contracts",                       crmWrite("contracts"),  createContract);
+router.post("/contracts/:id/versions",          crmWrite("contracts"),  contractFile, addContractVersion);
+router.get("/contracts/:id/versions/:v/file",   crmRead("contracts"),   getContractVersionFile);
+router.patch("/contracts/:id/status",           crmWrite("contracts"),  setContractStatus);
+router.delete("/contracts/:id",                 crmDelete("contracts"), deleteContract);
+
+// ── IT services catalog ───────────────────────────────────────────────────────
+router.get("/services",             crmRead("services"),   getServices);
+router.post("/services",            crmWrite("services"),  createService);
+router.put("/services/:id",         crmWrite("services"),  updateService);
+router.delete("/services/:id",      crmDelete("services"), deleteService);
 
 // ── Pipelines ─────────────────────────────────────────────────────────────────
 router.get("/pipelines",        crmRead("pipelines"),   getPipelines);

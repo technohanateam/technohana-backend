@@ -38,7 +38,23 @@ const EDITABLE_FIELDS = [
   "status", "lostReason", "pipeline", "pipelineStage", "assignedTo",
   "nextFollowUp", "contactId", "companyId", "dealId", "proposalId",
   "tags", "customFields", "skillGapData", "recommendedCourses",
+  "engagementType", "projectType", "techStack", "decisionMaker", "timeline", "serviceInterests",
 ];
+
+// IT-services qualification fields: tolerate blank form values and drop anything malformed.
+const ENGAGEMENT_TYPES = ["project", "retainer", "consulting", "unsure"];
+const cleanServiceFields = (f) => {
+  if ("engagementType" in f && !ENGAGEMENT_TYPES.includes(f.engagementType)) f.engagementType = undefined;
+  if ("techStack" in f) {
+    const list = Array.isArray(f.techStack) ? f.techStack : String(f.techStack || "").split(",");
+    f.techStack = [...new Set(list.map((t) => String(t).trim().slice(0, 40)).filter(Boolean))].slice(0, 30);
+  }
+  if ("serviceInterests" in f) {
+    f.serviceInterests = (Array.isArray(f.serviceInterests) ? f.serviceInterests : []).filter((id) => isValidId(String(id))).slice(0, 20);
+  }
+  for (const k of ["projectType", "decisionMaker", "timeline"]) if (k in f) f[k] = String(f[k] ?? "").trim().slice(0, 200);
+  return f;
+};
 
 const normEmail = (email) => (typeof email === "string" ? email.toLowerCase().trim() : email);
 
@@ -194,7 +210,7 @@ export const createLead = async (req, res) => {
     const missing = await findMissingRef(leadRefs(req.body));
     if (missing) return res.status(400).json({ success: false, message: `Invalid ${missing}` });
 
-    const fields = pick(req.body, EDITABLE_FIELDS.filter((f) => !["assignedTo", "leadScore", "lostReason"].includes(f)));
+    const fields = cleanServiceFields(pick(req.body, EDITABLE_FIELDS.filter((f) => !["assignedTo", "leadScore", "lostReason"].includes(f))));
     const lead = await CRMLead.create({
       ...fields,
       name: name.trim(),
@@ -225,7 +241,7 @@ export const updateLead = async (req, res) => {
       return res.status(400).json({ success: false, message: "Site-page leads are managed in the admin panel, not the CRM" });
     }
 
-    const updates = pick(req.body, EDITABLE_FIELDS);
+    const updates = cleanServiceFields(pick(req.body, EDITABLE_FIELDS));
     if (!isCrmAdmin(req) && updates.assignedTo !== undefined) {
       // A pool lead may hand a lead to someone else in their own pool; no one else reassigns.
       if (!canAssignLeadTo(req, updates.assignedTo || "")) delete updates.assignedTo;
@@ -496,7 +512,10 @@ export const convertLead = async (req, res) => {
     const pipelineQuery = isValidId(String(req.body.pipeline || ""))
       ? { _id: req.body.pipeline, isActive: true }
       : { isActive: true };
-    const pipeline = await CRMPipeline.findOne(pipelineQuery).sort({ isDefault: -1, createdAt: 1 });
+    // A lead qualified for IT services (not training) goes to the consulting pipeline unless the rep chose one.
+    const isItLead = !req.body.pipeline && (lead.serviceInterests?.length || lead.engagementType);
+    const pipeline = (isItLead && await CRMPipeline.findOne({ type: "consulting", isActive: true }))
+      || await CRMPipeline.findOne(pipelineQuery).sort({ isDefault: -1, createdAt: 1 });
     if (!pipeline?.stages?.length) return res.status(400).json({ success: false, message: "No usable pipeline" });
     const stage = stageForLeadStatus(pipeline, lead.status);
 
@@ -530,7 +549,7 @@ export const convertLead = async (req, res) => {
 
     const title = typeof req.body.title === "string" && req.body.title.trim()
       ? req.body.title.trim()
-      : `${lead.company || lead.name} — ${lead.interest ? lead.interest.slice(0, 60) : "Training"}`;
+      : `${lead.company || lead.name} — ${lead.interest ? lead.interest.slice(0, 60) : pipeline.type === "consulting" ? (lead.projectType || "IT project") : "Training"}`;
     const value = Number.isFinite(Number(req.body.value)) && req.body.value !== "" && req.body.value != null
       ? Number(req.body.value)
       : lead.expectedRevenue ?? lead.budget ?? 0;
@@ -543,6 +562,10 @@ export const convertLead = async (req, res) => {
       status: stage.isWon ? "won" : stage.isLost ? "lost" : "open",
       ...(stage.isWon && { wonAt: new Date() }), ...(stage.isLost && { lostAt: new Date() }),
       lead: lead._id, contact: contact._id, company: company?._id,
+      ...(pipeline.type === "consulting" && {
+        engagementType: ["project", "retainer", "consulting"].includes(lead.engagementType) ? lead.engagementType : undefined,
+        techStack: lead.techStack,
+      }),
       assignedTo: lead.assignedTo || req.admin._id, createdBy: req.admin._id,
     });
 

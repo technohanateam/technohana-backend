@@ -83,6 +83,10 @@ import adminTrainingRoutes from "./routes/adminTraining.routes.js";
 import skillsGapRoutes from "./routes/skillsGap.routes.js";
 import crmRoutes from "./routes/crm.routes.js";
 import crmAuthRoutes from "./routes/crmAuth.routes.js";
+import crmDiscoveryRoutes from "./routes/crmDiscovery.routes.js";
+import crmPortalRoutes from "./routes/crmPortal.routes.js";
+import { createRenewalTasks } from "./services/crmRenewals.js";
+import { runSlaAlerts } from "./services/crmSupportNotify.js";
 import { handleZohoCallback } from "./controllers/crmZoho.controller.js";
 import { handleLinkedinCallback } from "./controllers/crmLinkedin.controller.js";
 import metaWebhookRoutes from "./routes/metaWebhook.routes.js";
@@ -90,7 +94,8 @@ import whatsappWebhookRoutes from "./routes/whatsappWebhook.routes.js";
 import igCommentTriggerRoutes from "./routes/igCommentTrigger.routes.js";
 import { getAdPerformanceHandler } from "./controllers/adPerformance.controller.js";
 import { sendMetaPurchase } from "./services/metaConversions.js";
-import { ensureDefaultPipelines, ensureCorporateStages } from "./controllers/crmPipeline.controller.js";
+import { ensureDefaultPipelines, ensureCorporateStages, ensureConsultingPipeline } from "./controllers/crmPipeline.controller.js";
+import { ensureDefaultServices } from "./controllers/crmService.controller.js";
 import { backfillPhoneNormalized } from "./services/crmLeadIntake.js";
 import { syncCrmOnOrderPaidSafely } from "./services/crmOrderSync.js";
 import { authenticateCrm } from "./middleware/authenticateCrm.js";
@@ -269,6 +274,8 @@ connectDb().then(() => {
   refreshPriceCatalog().catch((err) => console.error("Price catalog refresh failed:", err));
   ensureDefaultPipelines()
     .then(() => ensureCorporateStages())
+    .then(() => ensureConsultingPipeline())
+    .then(() => ensureDefaultServices())
     .catch((err) => console.error("CRM default pipeline seed failed:", err));
   backfillPhoneNormalized().catch((err) => console.error("CRM phone backfill failed:", err));
 });
@@ -1587,6 +1594,10 @@ app.use("/instructor", instructorTeachingRoutes);
 app.use("/", skillsGapRoutes);
 app.use("/", careerRoutes);
 app.use("/api/crm/auth", crmAuthRoutes);
+// Public requirements form a lead opens from a personal link (token-authenticated, rate limited).
+app.use("/api/crm-public/discovery", crmDiscoveryRoutes);
+// Client portal: personal link per project, token-authenticated and rate limited.
+app.use("/api/crm-public/portal", crmPortalRoutes);
 // Zoho redirects the browser here (no Bearer token) — the signed `state` authenticates it.
 app.get("/api/crm/zoho/callback", handleZohoCallback);
 // LinkedIn redirects the browser here the same way — signed `state` authenticates it.
@@ -1682,6 +1693,16 @@ import("./services/linkedinPublish.js")
 import("./services/xPublish.js")
   .then(({ startXPublishScheduler }) => startXPublishScheduler())
   .catch((err) => console.error("[SocialFactory] failed to start X scheduler:", err.message));
+
+// ─── AMC renewal tasks ────────────────────────────────────────────────────────
+// Internal follow-up tasks only (no emails). Idempotent per project and AMC end date, so every run is safe.
+const runRenewalTasks = () => createRenewalTasks()
+  .then((n) => { if (n) console.log(`[amc-renewal] created ${n} renewal task(s)`); })
+  .catch((e) => console.error("[amc-renewal] check failed:", e.message));
+setTimeout(runRenewalTasks, 60 * 1000);
+setInterval(runRenewalTasks, 6 * 60 * 60 * 1000);
+// "SLA missed" emails to the ticket owner, once per ticket per target.
+setInterval(() => runSlaAlerts().catch((e) => console.error("[sla-alerts] check failed:", e.message)), 15 * 60 * 1000);
 
 // ─── Automated Email Sequences ────────────────────────────────────────────────
 
