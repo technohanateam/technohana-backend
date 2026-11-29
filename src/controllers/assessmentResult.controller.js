@@ -1,4 +1,5 @@
 import { AssessmentResult } from "../models/assessmentResult.model.js";
+import { leadFromAssessment } from "../services/learnerLeadSync.js";
 
 export const saveAssessmentResult = async (req, res) => {
   try {
@@ -26,6 +27,8 @@ export const saveAssessmentResult = async (req, res) => {
       answers,
       questions,
     });
+
+    leadFromAssessment(result).catch((err) => console.error("Assessment → CRM routing failed (result already saved):", err.message));
 
     return res.status(201).json({ success: true, id: result._id });
   } catch (err) {

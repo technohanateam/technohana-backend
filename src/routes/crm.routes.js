@@ -11,12 +11,12 @@ import {
 import { execSummary, execTrend, execDrilldown, execSettlement, execSetCourseCost } from "../controllers/crmExec.controller.js";
 import { getKpis, createKpi, updateKpi } from "../controllers/crmKpi.controller.js";
 import { getAdPerformanceHandler } from "../controllers/adPerformance.controller.js";
-import { getRevenueTrend, getRepStats, getConversionStats, getDailyReport, getCallSummary, emailDailyReportToMe } from "../controllers/crmAnalytics.controller.js";
+import { getRevenueTrend, getRepStats, getConversionStats, getDailyReport, getCallSummary, getCallStats, getSourcePerformance, getDailyReportSummary, emailDailyReportToMe } from "../controllers/crmAnalytics.controller.js";
 import {
   getLeads, getLead, createLead, updateLead, deleteLead,
   bulkLeadAction, mergeLead, addNote, getLeadActivities,
   getLeadExport, importLeads, aiLeadSummary, aiScoreLead, aiEmailDraft,
-  draftProposal, convertLead, aiAsk,
+  draftProposal, convertLead, aiAsk, getCallQueue,
 } from "../controllers/crmLead.controller.js";
 import {
   getContacts, getContact, createContact, updateContact, deleteContact,
@@ -131,6 +131,9 @@ router.get("/analytics/rep-stats",     crmRead("dashboard"), getRepStats);
 router.get("/analytics/conversions",   crmRead("dashboard"), getConversionStats);
 router.get("/analytics/daily-report",  crmRead("dashboard"), getDailyReport);
 router.get("/analytics/call-summary",  crmRead("dashboard"), getCallSummary);
+router.get("/analytics/daily-report/summary", crmRead("dashboard"), getDailyReportSummary);
+router.get("/analytics/calls",         crmRead("leads"),     getCallStats);
+router.get("/analytics/source-performance", crmRead("dashboard"), getSourcePerformance);
 router.get("/ads/performance",         crmRead("ads"),       getAdPerformanceHandler);
 
 // ── Instagram comment-to-DM triggers ──────────────────────────────────────────
@@ -141,6 +144,7 @@ router.delete("/instagram/triggers/:id", crmDelete("ads"), deleteIgTrigger);
 router.post("/analytics/daily-report/email", crmWrite("users"), emailDailyReportToMe);
 
 // ── Leads ─────────────────────────────────────────────────────────────────────
+router.get("/call-queue",           crmRead("leads"),         getCallQueue);
 router.get("/leads/export",         crmExport("leads"),       getLeadExport);
 // The global JSON parser skips this path (see index.js) so a CSV of up to 1000 rows fits.
 router.post("/leads/import",        express.json({ limit: "2mb" }), crmInputGuard, crmImport("leads"), importLeads);
