@@ -5,6 +5,7 @@ import ContentOpportunity from "../../models/contentOpportunity.model.js";
 import { SOCIAL_PLATFORMS, PLATFORM_RULES } from "../../services/socialFactory/socialPromptBuilder.service.js";
 import { parseSocialPostResponse } from "../../services/socialFactory/socialPostParser.service.js";
 import { publishLinkedinPost } from "../../services/linkedinPublish.js";
+import { publishXPost } from "../../services/xPublish.js";
 import { createSocialPostForSource } from "../../services/socialFactory/socialPostCreation.service.js";
 
 // GET /admin/social-factory/posts
@@ -209,15 +210,17 @@ export const publishPost = async (req, res) => {
   try {
     const post = await SocialPost.findById(req.params.id);
     if (!post) return res.status(404).json({ success: false, message: "Post not found" });
-    if (post.platform !== "LINKEDIN") {
-      return res.status(400).json({ success: false, message: "Only LINKEDIN posts can be published from here" });
+    const publishers = { LINKEDIN: publishLinkedinPost, X: publishXPost };
+    const publish = publishers[post.platform];
+    if (!publish) {
+      return res.status(400).json({ success: false, message: "Only LINKEDIN and X posts can be published from here" });
     }
     if (!["APPROVED", "SCHEDULED"].includes(post.status)) {
       return res.status(409).json({ success: false, message: "Only an APPROVED or SCHEDULED post can be published" });
     }
 
     try {
-      post.publishedUrn = await publishLinkedinPost(post.post);
+      post.publishedUrn = await publish(post.post);
       post.publishedAt = new Date();
       post.publishError = null;
       post.status = "PUBLISHED";
@@ -228,7 +231,7 @@ export const publishPost = async (req, res) => {
     }
 
     await post.save();
-    return res.json({ success: true, data: post, message: "Published to LinkedIn" });
+    return res.json({ success: true, data: post, message: `Published to ${post.platform === "X" ? "X" : "LinkedIn"}` });
   } catch (err) {
     console.error("[SocialFactory] publishPost error:", err);
     return res.status(500).json({ success: false, message: "Server error" });

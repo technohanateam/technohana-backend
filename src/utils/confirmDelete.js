@@ -1,10 +1,14 @@
 import crypto from 'crypto';
 
-const CONFIRM_SECRET = process.env.CONFIRM_DELETE_SECRET || 'confirm-delete-secret';
+const confirmSecret = () => {
+  const secret = process.env.CONFIRM_DELETE_SECRET;
+  if (!secret) throw new Error('CONFIRM_DELETE_SECRET environment variable is required for delete confirmation');
+  return secret;
+};
 
 export const generateDeleteConfirmationToken = (resourceId) => {
   return crypto
-    .createHmac('sha256', CONFIRM_SECRET)
+    .createHmac('sha256', confirmSecret())
     .update(String(resourceId))
     .digest('hex');
 };

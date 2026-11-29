@@ -1679,6 +1679,10 @@ import("./services/linkedinPublish.js")
   .then(({ startSocialPublishScheduler }) => startSocialPublishScheduler())
   .catch((err) => console.error("[SocialFactory] failed to start scheduler:", err.message));
 
+import("./services/xPublish.js")
+  .then(({ startXPublishScheduler }) => startXPublishScheduler())
+  .catch((err) => console.error("[SocialFactory] failed to start X scheduler:", err.message));
+
 // ─── Automated Email Sequences ────────────────────────────────────────────────
 
 // Abandoned cart: check every 30 minutes, send re-engagement email after 2h
