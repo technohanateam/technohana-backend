@@ -5,9 +5,7 @@ import crypto from "crypto";
 import path from "path";
 import fs from "fs";
 
-dotenv.config({
-    path :"../.env"
-});
+dotenv.config();
 
 // Create uploads directory if it doesn't exist
 const uploadDir = './uploads';
