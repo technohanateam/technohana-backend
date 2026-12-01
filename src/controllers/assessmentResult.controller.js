@@ -8,6 +8,7 @@ export const saveAssessmentResult = async (req, res) => {
       courseId, courseTitle, category,
       score, totalQuestions, percentage,
       answers = [], questions = [],
+      kind, weakDomains = [],
     } = req.body;
 
     if (!name?.trim() || !email?.trim() || !phone?.trim() || !courseTitle?.trim()) {
@@ -26,6 +27,8 @@ export const saveAssessmentResult = async (req, res) => {
       percentage,
       answers,
       questions,
+      kind: kind || undefined,
+      weakDomains: Array.isArray(weakDomains) ? weakDomains.slice(0, 6).map(String) : [],
     });
 
     leadFromAssessment(result).catch((err) => console.error("Assessment → CRM routing failed (result already saved):", err.message));
