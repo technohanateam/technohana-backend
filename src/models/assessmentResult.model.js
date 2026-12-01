@@ -1,14 +1,14 @@
 import mongoose from "mongoose";
 
 const answerSchema = new mongoose.Schema({
-  questionId:  { type: Number },
+  questionId:  { type: mongoose.Schema.Types.Mixed },
   selected:    { type: Number },
   correct:     { type: Number },
   isCorrect:   { type: Boolean },
 }, { _id: false });
 
 const questionSchema = new mongoose.Schema({
-  id:           { type: Number },
+  id:           { type: mongoose.Schema.Types.Mixed },
   question:     { type: String },
   options:      [{ type: String }],
   correctIndex: { type: Number },
@@ -27,6 +27,8 @@ const assessmentResultSchema = new mongoose.Schema({
   percentage:     { type: Number, required: true },
   answers:        [answerSchema],
   questions:      [questionSchema],
+  kind:           { type: String, trim: true },
+  weakDomains:    [{ type: String }],
   completedAt:    { type: Date, default: Date.now },
 }, { timestamps: true });
 
