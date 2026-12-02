@@ -17,7 +17,7 @@ const seoGscSitemapSchema = new Schema({
     },
   ],
   syncedAt: { type: Date, default: Date.now },
-});
+}, { suppressReservedKeysWarning: true });
 
 seoGscSitemapSchema.index({ propertyId: 1, path: 1 }, { unique: true });
 

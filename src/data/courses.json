@@ -1691,12 +1691,12 @@
     "catdesc": "Learn how to make cool things with AI! This course helps you create new and unique projects using simple tools",
     "catcls": "cat-one",
     "courseTitle": "LangChain Agents and Multi-Agent Systems",
-    "courseDays": "02 Days",
-    "courseTime": "16 Hours",
-    "courseModules": "06 Modules",
+    "courseDays": "03 Days",
+    "courseTime": "24 Hours",
+    "courseModules": "07 Modules",
     "noStudents": "12",
     "instructor": "Industry Experts",
-    "price": 31999,
+    "price": 47999,
     "language": "English",
     "difficulty": "Advanced",
     "rating": "4.6",
@@ -1713,7 +1713,8 @@
       "Stateful multi-step agents with LangGraph StateGraph",
       "Human-in-the-loop: interrupt, approve, and resume agent execution",
       "Multi-agent collaboration: supervisor, hierarchical, and swarm patterns",
-      "Monitoring and debugging agentic workflows with LangSmith"
+      "Monitoring and debugging agentic workflows with LangSmith",
+      "Deep Agents and loop engineering: verification, event-driven, and hill-climbing loops for long-running agents"
     ],
     "requirements": [
       "LangChain Fundamentals and RAG Applications experience",
@@ -1786,14 +1787,25 @@
           "Safety guardrails: output validation and tool call restrictions",
           "Lab: Deploy a supervised multi-agent pipeline to production"
         ]
+      },
+      {
+        "moduleTitle": "Module 7: Deep Agents and Loop Engineering",
+        "content": [
+          "Deep Agents: planning, filesystem, sub-agents, instructions, and skills",
+          "The four loops around an agent: agent, verification, event-driven, and hill-climbing",
+          "Verification loop: rubric-based evaluators that check agent output before it ships",
+          "Event-driven loop: triggering agents from Slack messages, Jira tickets, and webhooks",
+          "Hill-climbing loop: analysing traces across many runs to improve the agent harness",
+          "Lab: Build a requirements-review agent with a rubric evaluator and event trigger"
+        ]
       }
     ],
     "prices": {
-      "inr": 31999,
-      "usd": 419,
-      "aed": 1779,
-      "gbp": 369,
-      "eur": 439
+      "inr": 47999,
+      "usd": 629,
+      "aed": 2669,
+      "gbp": 559,
+      "eur": 659
     },
     "categoryGroup": "AI & Generative AI"
   },
