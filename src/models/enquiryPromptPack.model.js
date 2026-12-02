@@ -23,7 +23,7 @@ const promptItemFields = {
 
 const enquiryPromptPackSchema = new mongoose.Schema(
   {
-    enquiryId: { type: mongoose.Schema.Types.ObjectId, ref: "Enquiry", default: null, index: true },
+    enquiryId: { type: mongoose.Schema.Types.ObjectId, ref: "Enquiry", default: null },
     source: { type: String, enum: ["enquiry", "partner"], default: "enquiry" },
     // Only set when source === "partner" — the course name/partner typed
     // into the dashboard's "Generate Prompts" modal (no Enquiry doc exists).
