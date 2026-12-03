@@ -144,7 +144,7 @@ export const getBlog = async (req, res) => {
             <title>Blog Not Found</title>
             <meta property="og:title" content="Blog Not Found" />
             <meta property="og:description" content="This blog does not exist." />
-            <meta property="og:image" content="https://www.technohana.in/og-image.png" />
+            <meta property="og:image" content="https://www.technohana.in/og-image-v2.jpg" />
             <meta property="og:url" content="https://www.technohana.in/blog/${req.params.slug}" />
           </head>
           <body><div id="root"></div><script src="/main.js"></script></body>
@@ -153,7 +153,7 @@ export const getBlog = async (req, res) => {
     }
 
     const cleanDesc = (blog.content || "").replace(/<\/?[^>]+(>|$)/g, "").slice(0, 150);
-    const ogImage = blog.img?.startsWith("http") ? blog.img : `https://www.technohana.in${blog.img || "/og-image.png"}`;
+    const ogImage = blog.img?.startsWith("http") ? blog.img : `https://www.technohana.in${blog.img || "/og-image-v2.jpg"}`;
 
     res.send(`
       <!DOCTYPE html>
