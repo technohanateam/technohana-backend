@@ -42,6 +42,7 @@ import { parseTrainerSearchResponse, parseBlogPostResponse, parseCourseBriefResp
 import { createSocialPostForSource } from "../services/socialFactory/socialPostCreation.service.js";
 import { buildOpportunityFromImport } from "../services/contentFactory/articleImport.service.js";
 import TrainingRequirement from "../models/trainingRequirement.model.js";
+import { withSignedAttachment } from "../config/cloudinary.js";
 import InstructorApplication from "../models/instructorApplication.model.js";
 import InstructorReview, { recomputeInstructorRating } from "../models/instructorReview.model.js";
 import InstructorPayout from "../models/instructorPayout.model.js";
@@ -2229,7 +2230,7 @@ router.get("/training-requirements", authenticateAdmin, requirePage("training-re
       countMap[String(c._id)] = (countMap[String(c._id)] || 0) + c.total;
     }
 
-    const data = requirements.map((r) => ({ ...r, applicationCount: countMap[String(r._id)] || 0 }));
+    const data = requirements.map((r) => ({ ...withSignedAttachment(r), applicationCount: countMap[String(r._id)] || 0 }));
     return res.json({ success: true, data });
   } catch (err) {
     console.error("Get requirements error:", err);

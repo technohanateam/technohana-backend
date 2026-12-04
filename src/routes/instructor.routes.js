@@ -10,6 +10,7 @@ import Course from "../models/course.model.js";
 import { User } from "../models/user.model.js";
 import Batch from "../models/batch.model.js";
 import TrainingRequirement from "../models/trainingRequirement.model.js";
+import { withSignedAttachment } from "../config/cloudinary.js";
 import InstructorApplication from "../models/instructorApplication.model.js";
 import InstructorReview from "../models/instructorReview.model.js";
 import InstructorPayout from "../models/instructorPayout.model.js";
@@ -579,7 +580,7 @@ router.get("/requirements", authenticateInstructor, requireCompliance, async (re
     apps.forEach((a) => { appMap[String(a.requirementId)] = a.status; });
 
     const data = requirements.map((r) => ({
-      ...r,
+      ...withSignedAttachment(r),
       myApplicationStatus: appMap[String(r._id)] || null,
     }));
 
