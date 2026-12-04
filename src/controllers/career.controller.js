@@ -14,7 +14,7 @@ const safeUnlink = (filePath) => {
   }
 };
 
-const PUBLIC_FIELDS = "title description topic expertise deliveryMode duration participants budgetRange location startDate deadline createdAt";
+const PUBLIC_FIELDS = "title description topic expertise deliveryMode duration participants location startDate deadline createdAt";
 
 export const listOpenTrainingRequirements = async (req, res) => {
   try {
